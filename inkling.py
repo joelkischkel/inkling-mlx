@@ -348,6 +348,36 @@ def serve(args):
     from fastapi.responses import HTMLResponse, JSONResponse
     from mlx_vlm.server import app
     import cockpit
+    import threading
+    server_app, anthropic_api = sys.modules["mlx_vlm.server.app"], sys.modules["mlx_vlm.server.anthropic"]
+    from mlx_vlm.server.openai import _with_keepalives
+
+    # mlx-vlm sends ": keepalive" every 15 s while chat-completions / responses streams wait for the first token, but
+    # not on /v1/messages: Anthropic clients there sat silent through a long prefill (10k tokens ~2 min) and could time out.
+    streaming_response = anthropic_api.StreamingResponse
+    anthropic_api.StreamingResponse = lambda content, **kw: streaming_response(_with_keepalives(content), **kw)
+
+    # Idle unload: after --idle-unload minutes without requests the model's ~9 GB go back to macOS; the next request
+    # reloads it (~20 s incl. the kernel check). In-RAM prefix snapshots go with it, SSD ones stay.
+    idle = {"busy": 0, "last": time.monotonic(), "unloaded": False}
+
+    def unload_when_idle():
+        import gc, mlx.core as mx
+        while True:
+            time.sleep(15)
+            if idle["unloaded"] or idle["busy"] or time.monotonic() - idle["last"] < args.idle_unload * 60:
+                continue
+            with server_app._model_load_lock:  # a request arriving now waits for the lock, then reloads
+                if idle["busy"] or not server_app.unload_model_sync():
+                    continue
+                idle["unloaded"] = True
+            state.pop("store", None)  # --streamed: the expert store's RAM cache
+            gc.collect(); mx.clear_cache()
+            print(f"[inkling] idle {args.idle_unload:g} min: model unloaded "
+                  f"({mx.get_active_memory() / 1e9:.1f} GB still active), reloads on the next request", flush=True)
+
+    if args.idle_unload > 0:
+        threading.Thread(target=unload_when_idle, daemon=True).start()
 
     # -- OpenAI-compatible engine: one model, short id. Any requested model name is mapped to the loaded one,
     #    so clients configured with "inkling-2-mini" (or anything) never make mlx-vlm fetch another model.
@@ -356,6 +386,13 @@ def serve(args):
             self.inner = inner
 
         async def __call__(self, scope, receive, send):
+            if scope["type"] == "http" and scope["method"] == "GET" and scope["path"] == "/health" and idle["unloaded"]:
+                # idle-unloaded still means ready: `inkling chat` and Inkling.app would otherwise start a second server
+                # or show "loading" forever
+                body = json.dumps({"status": "healthy", "model_ready": True, "idle_unloaded": True}).encode()
+                await send({"type": "http.response.start", "status": 200, "headers": [
+                    (b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+                return await send({"type": "http.response.body", "body": body})
             if scope["type"] == "http" and scope["method"] == "GET" and scope["path"] in ("/v1/models", "/models"):
                 # answered here: mlx-vlm registers its own /v1/models (listing the whole HF cache) after startup
                 body = json.dumps({"object": "list", "data": [{"id": MODEL_ID, "object": "model", "owned_by": "local",
@@ -404,7 +441,13 @@ def serve(args):
                 elif msg["type"] == "http.response.body" and path_b in msg.get("body", b""):
                     msg = dict(msg, body=msg["body"].replace(path_b, id_b))
                 await send(msg)
-            return await self.inner(scope, replay, rename)
+            idle["busy"] += 1
+            idle["unloaded"] = False  # this request reloads it
+            try:
+                return await self.inner(scope, replay, rename)
+            finally:
+                idle["busy"] -= 1
+                idle["last"] = time.monotonic()
 
     app.add_middleware(SingleModel)
     cockpit.install(app, state, {"model_id": MODEL_ID, "model": model_dir.name, "cache_gb": args.cache_gb, "experts_per_token": 16 if minicpm else args.experts or 8,
@@ -670,6 +713,9 @@ def main():
             p.add_argument("--reasoning-effort", default="low",
                            help="reasoning effort for clients that don't send one (template default: high, which thinks "
                                 "several times longer; agent tasks 6/6 in 8 min at low). '' = leave it to the template")
+            p.add_argument("--idle-unload", type=float, default=float(os.environ.get("INKLING_IDLE_UNLOAD", "30")),
+                           metavar="MIN", help="free the model's RAM after MIN idle minutes, reload on the next request "
+                                               "(default 30; 0 = keep it loaded)")
             p.add_argument("--prefill-step", type=int, default=None,
                            help="prompt tokens per prefill chunk (default from GPU memory: 256 on 16 GB, 512 with 7+ GB "
                                 "spare next to the model; 512 reads ~10%% faster but needs ~1.1 GB more)")
