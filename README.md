@@ -57,8 +57,8 @@ Developer Program) removes the warning. Needs Apple silicon, 16 GB+, macOS 14+.
 
 **Without the app (Python package):** `app/pyproject.toml` packages the same engine files as `inkling-mlx` with an
 `inkling` command and the tested versions pinned. Build the wheel with `python -m build --wheel --outdir dist app` (then
-delete `app/build` and `app/*.egg-info`) and share `dist/inkling_mlx-0.1.0-py3-none-any.whl` (~90 KB). The recipient runs
-`uv tool install inkling_mlx-0.1.0-py3-none-any.whl` (or `pip install` it into a Python 3.11+ venv), then `inkling setup`
+delete `app/build` and `app/*.egg-info`) and share `dist/inkling_mlx-0.1.1-py3-none-any.whl` (~90 KB). The recipient runs
+`uv tool install inkling_mlx-0.1.1-py3-none-any.whl` (or `pip install` it into a Python 3.11+ venv with pip 26 or newer: older pip fails on a dependency's version string, "Invalid version: 'stt'"), then `inkling setup`
 and `inkling serve` as above. No macOS warning, because nothing is downloaded as an app. Tested 2026-12-07 in a clean venv:
 check, serve (fused + expert kernel picked, 18 tok/s), API and stop all work. Bump `version` in pyproject.toml when the
 engine changes.

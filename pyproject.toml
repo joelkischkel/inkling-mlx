@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inkling-mlx"
-version = "0.1.0"
+version = "0.1.1"
 description = "Inkling-2-Mini with all 128 experts on a 16 GB Apple-silicon Mac: OpenAI-compatible API + web chat"
 readme = "PYPI.md"
 license = "Apache-2.0"
