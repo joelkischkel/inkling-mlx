@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkling cockpit</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f4f4f2; --surface-1: #fcfcfb; --line: #e3e2de; --grid: #ecebe7;
+    --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+    --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+    --good: #0b7a38; --bad: #c4312f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #111110; --surface-1: #1a1a19; --line: #2e2e2c; --grid: #262624;
+      --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+      --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+      --good: #3fb56b; --bad: #e66767;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, system-ui, sans-serif; background: var(--surface-0); color: var(--text-primary); }
+  .page { max-width: 1240px; margin: 0 auto; padding: 18px 20px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+  header h1 { font-size: 18px; margin: 0; }
+  .pill { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-1); }
+  .pill.ok::before, .pill.warn::before, .pill.off::before { content: "●"; margin-right: 5px; }
+  .pill.ok::before { color: var(--good); } .pill.off::before { color: var(--bad); } .pill.warn::before { color: var(--series-2); }
+  .meta { color: var(--text-secondary); font-size: 12.5px; }
+  .meta code { background: var(--surface-1); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+  .meta button { font: inherit; font-size: 11px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text-secondary); border-radius: 5px; cursor: pointer; }
+  .meta a { color: var(--text-secondary); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { font-size: 12px; color: var(--text-secondary); }
+  .tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .tile .v small { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+  .tile .s { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 6px; position: relative; }
+  .card h2 { font-size: 13px; margin: 0; font-weight: 600; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); margin: 2px 0 4px; min-height: 16px; }
+  .legend i { display: inline-block; width: 12px; height: 2px; border-radius: 1px; vertical-align: middle; margin-right: 5px; }
+  svg { display: block; width: 100%; height: 170px; overflow: visible; }
+  svg text { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+  svg .grid { stroke: var(--grid); stroke-width: 1; }
+  svg .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  svg .cross { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .dot { stroke: var(--surface-1); stroke-width: 2; }
+  svg .endlabel { font-size: 11px; font-weight: 600; fill: var(--text-secondary); }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px;
+         padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .12); white-space: nowrap; display: none; z-index: 5; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: right; padding: 6px 10px; white-space: nowrap; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; font-size: 13px; }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; } th:first-child, td:first-child { text-align: left; }
+  tr:last-child td { border-bottom: 0; }
+  h3 { font-size: 13px; margin: 0 0 8px; }
+  .empty { color: var(--text-muted); text-align: center; padding: 14px; }
+</style>
+<body class="viz-root">
+<div class="page">
+  <header>
+    <h1>Inkling engine</h1>
+    <span id="status" class="pill">connecting…</span>
+    <span class="meta" id="endpoint"></span>
+    <span class="meta" id="cfg"></span>
+    <span class="meta" style="margin-left:auto"><a href="/" target="_blank">Chat ↗</a></span>
+  </header>
+
+  <section class="tiles" aria-label="Current values">
+    <div class="tile"><div class="k" id="t-tps-k">Generation speed</div><div class="v" id="t-tps">–</div><div class="s" id="t-tps-s">–</div></div>
+    <div class="tile"><div class="k">Prompt processing</div><div class="v" id="t-pre">–</div><div class="s" id="t-pre-s">–</div></div>
+    <div class="tile"><div class="k">Average speed (last 10)</div><div class="v" id="t-avg">–</div><div class="s" id="t-avg-s">–</div></div>
+    <div class="tile"><div class="k">GPU utilization</div><div class="v" id="t-gpu">–</div><div class="s" id="t-gpu-s">–</div></div>
+    <div class="tile"><div class="k">System RAM</div><div class="v" id="t-ram">–</div><div class="s" id="t-ram-s">–</div></div>
+    <div class="tile"><div class="k">Engine memory</div><div class="v" id="t-eng">–</div><div class="s" id="t-eng-s">–</div></div>
+    <div class="tile"><div class="k">SSD expert reads</div><div class="v" id="t-ssd">–</div><div class="s" id="t-ssd-s">–</div></div>
+    <div class="tile"><div class="k">SSD writes (whole Mac)</div><div class="v" id="t-wr">–</div><div class="s" id="t-wr-s">–</div></div>
+    <div class="tile"><div class="k">Expert cache</div><div class="v" id="t-hit">–</div><div class="s" id="t-hit-s">–</div></div>
+    <div class="tile"><div class="k">Prefetch predictor</div><div class="v" id="t-pred">–</div><div class="s" id="t-pred-s">–</div></div>
+    <div class="tile"><div class="k">Requests</div><div class="v" id="t-req">–</div><div class="s" id="t-req-s">–</div></div>
+  </section>
+
+  <section class="charts" id="charts"></section>
+
+  <h3>Recent requests</h3>
+  <table aria-label="Recent requests">
+    <thead><tr><th>Finished</th><th>Prompt tok</th><th>Output tok</th><th>First token</th><th>Prefill tok/s</th><th>Decode tok/s</th><th>Peak mem</th><th>End</th></tr></thead>
+    <tbody id="reqs"><tr><td colspan="8" class="empty">No requests yet</td></tr></tbody>
+  </table>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const WINDOW_S = 600;
+const fmt1 = v => v == null ? "–" : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
+const CHARTS = [
+  { id: "tps", title: "Tokens per second", unit: "tok/s", series: [
+      { key: "decode_tps", label: "Generation", color: "var(--series-1)" },
+      { key: "prefill_tps", label: "Prompt processing", color: "var(--series-2)" }] },
+  { id: "gpu", title: "GPU utilization", unit: "%", max: 100, series: [
+      { key: "gpu_util", label: "GPU", color: "var(--series-1)" }] },
+  { id: "mem", title: "Memory", unit: "GB", series: [
+      { key: "ram_used_gb", label: "System used", color: "var(--series-1)" },
+      { key: "engine_gb", label: "Engine (MLX)", color: "var(--series-2)" },
+      { key: "swap_gb", label: "Swap", color: "var(--series-3)" }] },
+  { id: "ssd", title: "SSD traffic", unit: "MB/s", series: [
+      { key: "ssd_mbps", label: "Expert reads (engine)", color: "var(--series-1)" },
+      { key: "disk_read_mbps", label: "Disk read (whole Mac)", color: "var(--series-2)" },
+      { key: "disk_write_mbps", label: "Disk write (whole Mac)", color: "var(--series-3)" }] },
+  { id: "cache", title: "Expert cache (per second)", unit: "%", max: 100, series: [
+      { key: "hit_pct", label: "Cache hits", color: "var(--series-1)" },
+      { key: "prefetch_pct", label: "Misses prefetched", color: "var(--series-2)" },
+      { key: "prefetch_precision_pct", label: "Prefetch precision", color: "var(--series-3)" }] },
+];
+let samples = [], hoverT = null, totalRam = 16, live = null, offlineSince = null, inflight = 0;
+
+// ---- chart scaffolding (built once)
+for (const c of CHARTS) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<h2>${c.title} <span class="meta">(${c.unit})</span></h2>`
+    + (c.series.length > 1 ? `<div class="legend">${c.series.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join("")}</div>` : `<div class="legend"></div>`)
+    + `<svg id="svg-${c.id}" role="img" aria-label="${c.title} over the last 10 minutes"></svg><div class="tip" id="tip-${c.id}"></div>`;
+  $("charts").appendChild(card);
+  const svg = card.querySelector("svg");
+  svg.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(), x = e.clientX - r.left;
+    const { L, W } = geom(svg); const now = samples.at(-1)?.t ?? Date.now() / 1000;
+    hoverT = now - WINDOW_S + Math.min(Math.max((x - L) / W, 0), 1) * WINDOW_S;
+    drawAll(); showTip(c, card, e.clientX - card.getBoundingClientRect().left);
+  });
+  svg.addEventListener("mouseleave", () => { hoverT = null; drawAll(); card.querySelector(".tip").style.display = "none"; });
+}
+
+function geom(svg) { const w = svg.clientWidth || 400; return { L: 38, R: 62, T: 8, B: 20, W: w - 38 - 62, H: 170 - 8 - 20, w }; }
+
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+
+function nearest(t) {
+  let best = null, bd = 1e9;
+  for (const s of samples) { const d = Math.abs(s.t - t); if (d < bd) { bd = d; best = s; } }
+  return bd <= 2 ? best : null;
+}
+
+function draw(c) {
+  const svg = $("svg-" + c.id), g = geom(svg), now = samples.at(-1)?.t ?? Date.now() / 1000, t0 = now - WINDOW_S;
+  const vals = samples.flatMap(s => c.series.map(se => s[se.key])).filter(v => v != null);
+  const ymax = c.max ?? niceMax(Math.max(...vals, 0) * 1.1 || 1);
+  const X = t => g.L + (t - t0) / WINDOW_S * g.W, Y = v => g.T + g.H - v / ymax * g.H;
+  let out = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = ymax * i / 4, y = Y(v);
+    out += `<line class="grid" x1="${g.L}" x2="${g.L + g.W}" y1="${y}" y2="${y}"/><text x="${g.L - 6}" y="${y + 4}" text-anchor="end">${fmt1(v)}</text>`;
+  }
+  for (const [lab, dt] of [["−10 min", 0], ["−5 min", 300], ["now", 600]])
+    out += `<text x="${g.L + dt / WINDOW_S * g.W}" y="${170 - 4}" text-anchor="${dt === 0 ? "start" : dt === 600 ? "end" : "middle"}">${lab}</text>`;
+  const ends = [];
+  for (const se of c.series) {
+    let d = "", pen = false;
+    for (const s of samples) {
+      if (s.t < t0) continue;
+      const v = s[se.key];
+      if (v == null) { pen = false; continue; }
+      d += `${pen ? "L" : "M"}${X(s.t).toFixed(1)},${Y(Math.min(v, ymax)).toFixed(1)}`; pen = true;
+    }
+    out += `<path class="line" d="${d}" stroke="${se.color}"/>`;
+    const last = [...samples].reverse().find(s => s[se.key] != null);
+    if (last) ends.push({ y: Y(Math.min(last[se.key], ymax)), text: fmt1(last[se.key]), color: se.color });
+  }
+  // end labels: latest value at the right edge; stacked upward from the bottom so they never overlap
+  // each other or the time axis (two series at 0 would otherwise push one label below the plot)
+  ends.sort((a, b) => b.y - a.y);
+  for (let i = 0; i < ends.length; i++)
+    ends[i].y = Math.min(ends[i].y, i ? ends[i - 1].y - 13 : g.T + g.H - 2);
+  for (const e of ends) out += `<rect x="${g.L + g.W + 5}" y="${e.y - 1}" width="7" height="2" rx="1" fill="${e.color}"/>`
+    + `<text class="endlabel" x="${g.L + g.W + 15}" y="${e.y + 4}">${e.text}</text>`;  // colored tick = identity, text stays ink
+  if (hoverT != null) {
+    const s = nearest(hoverT);
+    if (s) {
+      out += `<line class="cross" x1="${X(s.t)}" x2="${X(s.t)}" y1="${g.T}" y2="${g.T + g.H}"/>`;
+      for (const se of c.series) if (s[se.key] != null)
+        out += `<circle class="dot" cx="${X(s.t)}" cy="${Y(Math.min(s[se.key], ymax))}" r="4.5" fill="${se.color}"/>`;
+    }
+  }
+  out += `<rect x="${g.L}" y="${g.T}" width="${g.W}" height="${g.H}" fill="transparent"/>`;
+  svg.setAttribute("viewBox", `0 0 ${g.w} 170`);
+  svg.innerHTML = out;
+}
+
+function showTip(c, card, x) {
+  const tip = $("tip-" + c.id), s = nearest(hoverT);
+  if (!s) { tip.style.display = "none"; return; }
+  const ago = Math.round((samples.at(-1).t - s.t));
+  tip.innerHTML = `<div class="meta">${ago ? ago + " s ago" : "now"}</div>`
+    + c.series.map(se => `<div><i style="background:${se.color}"></i>${se.label}: <b>${fmt1(s[se.key])}</b> ${c.unit}</div>`).join("");
+  tip.style.display = "block";
+  tip.style.left = Math.min(x + 14, card.clientWidth - tip.offsetWidth - 6) + "px";
+  tip.style.top = "36px";
+}
+
+function drawAll() { CHARTS.forEach(draw); }
+
+// ---- live data
+function avg(key, n) {
+  const v = samples.slice(-n).map(s => s[key]).filter(x => x != null);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+async function poll() {
+  try {
+    const m = await (await fetch("/cockpit/metrics", { cache: "no-store" })).json();
+    samples = m.samples.filter(s => !s.error); totalRam = m.total_ram_gb;
+    const last = samples.at(-1) || {}, st = m.store, cfg = m.config;
+    $("endpoint").innerHTML = `API <code>${cfg.endpoint}</code> model <code>${cfg.model_id}</code> <button id="copy">copy</button>`;
+    $("copy").onclick = () => navigator.clipboard.writeText(cfg.endpoint);
+    $("cfg").textContent = `${cfg.cache_gb} GB expert cache · ${cfg.experts_per_token} experts/token · prefetch ${cfg.prefetch ? (cfg.learned ? "learned top-" + cfg.learned : "router") : "off"} · drafts ${cfg.draft ? "of " + cfg.draft : "off"} · up ${Math.floor(m.uptime_s / 3600)}h ${Math.floor(m.uptime_s / 60) % 60}m`;
+    const genNow = avg("decode_tps", 3), preNow = avg("prefill_tps", 3);
+    live = inflight > 0 && genNow > 0.05 ? { k: "Generation speed · live", v: genNow } : null;  // only while a request runs
+    if (live) { $("t-tps-k").textContent = live.k; $("t-tps").innerHTML = `${fmt1(live.v)} <small>tok/s</small>`; }
+    if (inflight > 0 && preNow > 0.05) $("t-pre").innerHTML = `${fmt1(preNow)} <small>tok/s · live</small>`;
+    $("t-gpu").innerHTML = last.gpu_util != null ? `${last.gpu_util} <small>%</small>` : "–";
+    $("t-gpu-s").textContent = last.gpu_mem_gb != null ? `GPU memory in use ${fmt1(last.gpu_mem_gb)} GB` : "";
+    $("t-ram").innerHTML = `${fmt1(last.ram_used_gb)} <small>/ ${fmt1(totalRam)} GB</small>`;
+    $("t-ram-s").textContent = `swap ${fmt1(last.swap_gb)} GB`;
+    $("t-eng").innerHTML = `${fmt1(last.engine_gb)} <small>GB</small>`;
+    $("t-eng-s").textContent = `peak ${fmt1(last.engine_peak_gb)} GB`;
+    $("t-ssd").innerHTML = `${fmt1(avg("ssd_mbps", 3) ?? 0)} <small>MB/s</small>`;
+    $("t-ssd-s").textContent = st ? `${st.gb_read} GB read since start · disk read ${fmt1(avg("disk_read_mbps", 3) ?? 0)} MB/s` : (cfg && cfg.model && !cfg.model.endsWith("offload") ? "all experts in RAM, no SSD streaming" : "model not loaded");
+    $("t-wr").innerHTML = `${fmt1(avg("disk_write_mbps", 3) ?? 0)} <small>MB/s</small>`;
+    const wrote = samples.reduce((a, s) => a + (s.disk_write_mbps ?? 0), 0) / 1000;  // 1 sample per second
+    $("t-wr-s").textContent = `${fmt1(wrote)} GB written in the last ${samples.length < 120 ? samples.length + " s" : Math.round(samples.length / 60) + " min"} · swap, prefix cache, other apps`;
+    $("t-hit").innerHTML = st?.hit_rate != null ? `${(st.hit_rate * 100).toFixed(0)} <small>% hits</small>` : "–";
+    $("t-hit-s").textContent = st ? `${st.slots_per_layer} slots/layer · prefetch covers ${((st.prefetch_cover ?? 0) * 100).toFixed(0)} % of misses` : "";
+    const pr = st?.predictor, prec = avg("prefetch_precision_pct", 60);
+    $("t-pred").innerHTML = pr ? (prec != null ? `${fmt1(prec)} <small>% precise</small>` : `<small>${pr.mode}</small>`) : "–";
+    $("t-pred-s").textContent = !pr ? "" : pr.updates != null
+      ? `${pr.mode} · ${pr.updates.toLocaleString()} learning steps · weights moved ${pr.drift_pct.toFixed(2)} % from warm start`
+      : `${pr.mode} (no learning; start with --learned 8)`;
+    drawAll();
+  } catch {
+    offlineSince ??= new Date();
+    $("status").className = "pill off";
+    $("status").textContent = `engine offline since ${offlineSince.toLocaleTimeString()} · showing last values`;
+    return;
+  }
+  offlineSince = null;
+}
+
+async function pollRequests() {
+  try {
+    const [m, h] = await Promise.all([fetch("/metrics", { cache: "no-store" }).then(r => r.json()), fetch("/health", { cache: "no-store" }).then(r => r.json())]);
+    const ready = h.model_ready, queue = m.server?.request_queue_depth ?? 0;
+    inflight = m.summary?.in_flight ?? 0;
+    $("status").className = "pill " + (ready ? "ok" : "warn");
+    $("status").textContent = ready ? (inflight ? "generating" : "ready") : "loading model";
+    $("t-req").innerHTML = `${inflight} <small>active · ${queue} queued</small>`;
+    const sum = m.summary || {}, apc = m.server?.apc || {};
+    $("t-req-s").textContent = `${sum.requests_completed ?? 0} done · avg ${fmt1(sum.avg_decode_tok_s)} tok/s · prefix cache ${((apc.token_hit_rate ?? 0) * 100).toFixed(0)} %`;
+    const L = m.latest, recent10 = (m.recent || []).slice(-10);
+    if (!live) {
+      $("t-tps-k").textContent = "Generation speed · last request";
+      $("t-tps").innerHTML = L ? `${fmt1(L.decode_tok_s)} <small>tok/s</small>` : "–";
+    }
+    $("t-tps-s").textContent = L ? `${L.completion_tokens} tokens in ${fmt1(L.decode_elapsed_s)} s · ${new Date(L.timestamp_unix * 1000).toLocaleTimeString()}` : "no requests yet";
+    if (!(inflight > 0 && avg("prefill_tps", 3) > 0.05)) $("t-pre").innerHTML = L ? `${fmt1(L.prefill_tok_s)} <small>tok/s</small>` : "–";
+    $("t-pre-s").textContent = L ? `last request: ${L.prompt_tokens} prompt tokens · first token after ${fmt1(L.ttft_s)} s` : "";
+    if (recent10.length) {
+      const tok = recent10.reduce((a, r) => a + r.completion_tokens, 0), sec = recent10.reduce((a, r) => a + r.decode_elapsed_s, 0);
+      $("t-avg").innerHTML = `${fmt1(tok / Math.max(sec, 1e-6))} <small>tok/s</small>`;
+      $("t-avg-s").textContent = `over ${recent10.length} requests · ${(sum.completion_tokens_total ?? 0).toLocaleString()} tokens generated since start`;
+    }
+    const recent = [...(m.recent || [])].reverse().slice(0, 12);
+    $("reqs").innerHTML = recent.length ? recent.map(r => `<tr><td>${new Date(r.timestamp_unix * 1000).toLocaleTimeString()}</td>`
+      + `<td>${r.prompt_tokens}</td><td>${r.completion_tokens}</td><td>${fmt1(r.ttft_s)} s</td>`
+      + `<td>${fmt1(r.prefill_tok_s)}</td><td>${fmt1(r.decode_tok_s)}</td><td>${fmt1(r.peak_memory_gb * 1e9 / 2 ** 30)} GB</td><td>${r.finish_reason ?? ""}</td></tr>`).join("")
+      : `<tr><td colspan="8" class="empty">No requests yet</td></tr>`;
+  } catch { /* poll() reports offline */ }
+}
+
+poll(); pollRequests();
+setInterval(poll, 1000); setInterval(pollRequests, 3000);
+window.addEventListener("resize", drawAll);
+</script>
+</body>
+</html>

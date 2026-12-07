@@ -1,0 +1,31 @@
+# pip-installable engine (no Mac app needed): `uv tool install <this folder or the wheel>` -> `inkling` command.
+# Same files as the app bundles; the dependency pins mirror requirements.txt (the tested versions).
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inkling-mlx"
+version = "0.1.0"
+description = "Inkling-2-Mini with all 128 experts on a 16 GB Apple-silicon Mac: OpenAI-compatible API + web chat"
+readme = "PYPI.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+  "mlx==0.32.5", "mlx-metal==0.32.5", "mlx-vlm==0.8.1", "transformers==5.25.0", "huggingface_hub==2.5.0",
+  "safetensors==0.8.0", "numpy==2.5.5", "fastapi==0.165.0", "uvicorn==0.55.0",
+]
+
+[project.scripts]
+inkling = "inkling_mlx.inkling:cli"
+
+[tool.setuptools]
+packages = ["inkling_mlx"]
+package-dir = { inkling_mlx = "." }
+
+[tool.setuptools.package-data]
+inkling_mlx = ["*.html", "requirements.txt"]
+
+[project.urls]
+Homepage = "https://github.com/Oviing/inkling-mlx"
+Model = "https://huggingface.co/joelkischkel/Inkling-2-Mini-MLX-128E-e2-a4"

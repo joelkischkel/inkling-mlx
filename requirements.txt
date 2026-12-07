@@ -1,0 +1,12 @@
+# Versions the app and its Metal-kernel patches were tested with (Apple silicon, macOS).
+# fused_decode.py / lowbit_kernel.py patch mlx-vlm internals; with other versions the app checks itself at start
+# and falls back to the stock code if anything differs.
+mlx==0.32.5
+mlx-metal==0.32.5
+mlx-vlm==0.8.1
+transformers==5.25.0
+huggingface_hub==2.5.0
+safetensors==0.8.0
+numpy==2.5.5
+fastapi==0.165.0
+uvicorn==0.55.0

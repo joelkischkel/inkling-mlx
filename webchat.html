@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkling</title>
+<style>
+  :root { color-scheme: light dark; --muted: color-mix(in srgb, CanvasText 55%, transparent);
+          --line: color-mix(in srgb, CanvasText 14%, transparent); --soft: color-mix(in srgb, CanvasText 5%, transparent);
+          --acc: #3b6fe0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 15px; white-space: nowrap; } header .sub { color: var(--muted); font-size: 12px; flex: 1; white-space: nowrap; }
+  header button { white-space: nowrap; }
+  @media (max-width: 640px) { header .tag { display: none; } .user { margin-left: 8%; } }
+  header select, header button { font: inherit; font-size: 13px; padding: 3px 8px; border: 1px solid var(--line);
+                                 border-radius: 6px; background: Canvas; color: CanvasText; }
+  #log { flex: 1; overflow-y: auto; padding: 16px; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .msg { margin: 0 0 18px; white-space: pre-wrap; word-wrap: break-word; }
+  .user { background: var(--soft); border-radius: 10px; padding: 10px 14px; margin-left: 15%; }
+  details { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  details summary { cursor: pointer; user-select: none; }
+  details div { white-space: pre-wrap; border-left: 2px solid var(--line); padding-left: 10px; margin-top: 4px; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  form { border-top: 1px solid var(--line); padding: 12px 16px; }
+  form .wrap { display: flex; gap: 8px; }
+  textarea { flex: 1; font: inherit; resize: none; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+             background: Canvas; color: CanvasText; min-height: 46px; max-height: 200px; }
+  form button { font: inherit; padding: 0 18px; border: 0; border-radius: 10px; background: var(--acc); color: white; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+  #status { color: var(--muted); font-size: 12px; text-align: center; padding: 0 16px 8px; }
+</style>
+<header>
+  <b>Inkling-2-Mini</b>
+  <span class="sub"><span class="tag">128 experts</span></span>
+  <label class="sub" style="flex:0">Thinking
+    <select id="effort"><option>none</option><option>minimal</option><option selected>low</option><option>medium</option><option>high</option></select>
+  </label>
+  <button id="reset" type="button">New chat</button>
+  <a href="/cockpit" target="_blank" style="font-size:13px;color:inherit">Cockpit ↗</a>
+</header>
+<div id="log"><div class="wrap" id="msgs"></div></div>
+<form id="f"><div class="wrap">
+  <textarea id="q" placeholder="Message Inkling… (Enter to send, Shift+Enter for a new line)" rows="1" autofocus></textarea>
+  <button id="send">Send</button>
+</div></form>
+<div id="status">connecting…</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let history = [], modelId = null, busy = false, controller = null;
+
+async function refreshStatus(extra = "") {
+  try {
+    const s = await (await fetch("/inkling/stats")).json();
+    const st = s.store;
+    $("status").textContent = (extra ? extra + " · " : "")
+      + (st ? `expert cache ${st.cache_gb} GB, ${(st.hit_rate ?? 0) * 100 | 0} % hits`
+             + (st.prefetch_on ? `, prefetch covers ${(st.prefetch_cover ?? 0) * 100 | 0} % of misses` : "")
+           : s.in_ram ? "all experts in RAM" : "model loads on the first message (~10 s)")
+      + ` · memory ${s.active_memory_gb} GB (peak ${s.peak_memory_gb} GB)`;
+  } catch { $("status").textContent = "server not reachable"; }
+}
+
+function add(role, text = "") {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  if (role === "user") el.textContent = text;
+  $("msgs").appendChild(el);
+  $("log").scrollTop = $("log").scrollHeight;
+  return el;
+}
+
+async function send(text) {
+  busy = true; $("send").disabled = true; $("send").textContent = "Stop";
+  if (!modelId) modelId = (await (await fetch("/v1/models")).json()).data?.[0]?.id ?? "inkling-2-mini";
+  history.push({ role: "user", content: text });
+  add("user", text);
+  const box = add("assistant");
+  const think = document.createElement("details"), thinkText = document.createElement("div"), answer = document.createElement("div"), meta = document.createElement("div");
+  think.innerHTML = "<summary>Thinking…</summary>"; think.appendChild(thinkText); think.hidden = true; meta.className = "meta";
+  box.append(think, answer, meta);
+  let reply = "", t0 = performance.now(), first = null, tokens = 0;
+  controller = new AbortController();
+  try {
+    const res = await fetch("/v1/chat/completions", { method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelId, messages: history, stream: true, temperature: 0.6, max_tokens: 4096,
+                             chat_template_kwargs: { reasoning_effort: $("effort").value }, stream_options: { include_usage: true } }) });
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split("\n"); buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
+        const ev = JSON.parse(line.slice(5));
+        if (ev.usage) tokens = ev.usage.completion_tokens;
+        for (const ch of ev.choices || []) {
+          const d = ch.delta || {}, r = d.reasoning_content || d.reasoning;
+          if (r) { think.hidden = false; thinkText.textContent += r; first ??= performance.now(); }
+          if (d.content) { reply += d.content; answer.textContent = reply; first ??= performance.now(); think.querySelector("summary").textContent = "Thought process"; }
+        }
+        $("log").scrollTop = $("log").scrollHeight;
+      }
+    }
+  } catch (e) { if (e.name !== "AbortError") answer.textContent += `\n[error: ${e.message}]`; }
+  const secs = (performance.now() - t0) / 1000, gen = first ? (performance.now() - first) / 1000 : secs;
+  meta.textContent = tokens ? `${tokens} tokens · ${(tokens / Math.max(gen, 1e-3)).toFixed(1)} tok/s · first token after ${((first ?? performance.now()) - t0) / 1000 | 0} s` : "";
+  history.push({ role: "assistant", content: reply });
+  busy = false; controller = null; $("send").disabled = false; $("send").textContent = "Send";
+  refreshStatus();
+}
+
+$("f").onsubmit = e => {
+  e.preventDefault();
+  if (busy) { controller?.abort(); return; }
+  const text = $("q").value.trim(); if (!text) return;
+  $("q").value = ""; $("q").style.height = "";
+  send(text);
+};
+$("q").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("f").requestSubmit(); } };
+$("q").oninput = () => { $("q").style.height = "auto"; $("q").style.height = $("q").scrollHeight + "px"; };
+$("reset").onclick = () => { if (!busy) { history = []; $("msgs").innerHTML = ""; } };
+refreshStatus(); setInterval(() => busy || refreshStatus(), 5000);
+</script>
+</html>
