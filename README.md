@@ -18,7 +18,7 @@ when RAM is short.
 
 ```bash
 uv tool install inkling-mlx                                  # from PyPI (or: pip install inkling-mlx)
-uv tool install git+https://github.com/Oviing/inkling-mlx   # or the latest code from this repository
+uv tool install git+https://github.com/joelkischkel/inkling-mlx   # or the latest code from this repository
 ```
 
 Needs Apple silicon, 16 GB+, macOS 14+, Python 3.11+. Or use the Mac app (below), which installs everything itself.

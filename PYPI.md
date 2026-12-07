@@ -3,7 +3,7 @@
 Runs [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini) with **all 128 experts** on a
 16 GB Apple-silicon Mac, as an OpenAI-compatible API with a web chat. Built on mlx-vlm, plus custom Metal kernels
 (checked against the stock code on every start), long-context memory settings for 16 GB and prompt-cache fixes for
-agent harnesses. Source, Mac app and details: [github.com/Oviing/inkling-mlx](https://github.com/Oviing/inkling-mlx).
+agent harnesses. Source, Mac app and details: [github.com/joelkischkel/inkling-mlx](https://github.com/joelkischkel/inkling-mlx).
 
 Measured on an M1 MacBook Pro, 16 GB: ~18 tok/s decode, ~9.4 GB memory; 12/12 tool-calling cases, 6/6 agent coding tasks.
 

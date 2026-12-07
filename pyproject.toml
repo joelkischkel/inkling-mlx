@@ -27,5 +27,5 @@ package-dir = { inkling_mlx = "." }
 inkling_mlx = ["*.html", "requirements.txt"]
 
 [project.urls]
-Homepage = "https://github.com/Oviing/inkling-mlx"
+Homepage = "https://github.com/joelkischkel/inkling-mlx"
 Model = "https://huggingface.co/joelkischkel/Inkling-2-Mini-MLX-128E-e2-a4"
